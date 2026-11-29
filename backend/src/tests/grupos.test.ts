@@ -77,4 +77,136 @@ describe('Grupos (/api/grupos)', () => {
     expect(resEntrar.body).toHaveProperty('grupo');
     expect(resEntrar.body.grupo.membros).toHaveLength(2);
   });
+
+  it('Deve permitir ao criador editar nome/descrição e gerar novo código de convite', async () => {
+    const resCriar = await request(app)
+      .post('/api/grupos')
+      .set('Authorization', `Bearer ${tokenUsuario1}`)
+      .send({ nome: 'Grupo Original', descricao: 'Desc original' });
+    const grupoId = resCriar.body.grupo._id;
+    const codigoAntigo = resCriar.body.grupo.codigoConvite;
+
+    // Outro usuário não pode editar
+    const resProibido = await request(app)
+      .patch(`/api/grupos/${grupoId}`)
+      .set('Authorization', `Bearer ${tokenUsuario2}`)
+      .send({ nome: 'Tentativa' });
+    expect(resProibido.status).toBe(403);
+
+    // Criador edita
+    const resEdit = await request(app)
+      .patch(`/api/grupos/${grupoId}`)
+      .set('Authorization', `Bearer ${tokenUsuario1}`)
+      .send({ nome: 'Grupo Editado', descricao: 'Nova desc' });
+    expect(resEdit.status).toBe(200);
+    expect(resEdit.body.grupo.nome).toBe('Grupo Editado');
+    expect(resEdit.body.grupo.descricao).toBe('Nova desc');
+
+    // Novo código de convite
+    const resCodigo = await request(app)
+      .patch(`/api/grupos/${grupoId}/codigo-convite`)
+      .set('Authorization', `Bearer ${tokenUsuario1}`);
+    expect(resCodigo.status).toBe(200);
+    expect(resCodigo.body.codigoConvite).toHaveLength(6);
+    expect(resCodigo.body.codigoConvite).not.toBe(codigoAntigo);
+  });
+
+  it('Deve permitir sair do grupo e remover leituras associadas', async () => {
+    const resCriar = await request(app)
+      .post('/api/grupos')
+      .set('Authorization', `Bearer ${tokenUsuario1}`)
+      .send({ nome: 'Clube Saída' });
+    const grupoId = resCriar.body.grupo._id;
+
+    await request(app)
+      .post('/api/grupos/entrar')
+      .set('Authorization', `Bearer ${tokenUsuario2}`)
+      .send({ codigoConvite: resCriar.body.grupo.codigoConvite });
+
+    await request(app)
+      .post(`/api/grupos/${grupoId}/leituras`)
+      .set('Authorization', `Bearer ${tokenUsuario2}`)
+      .send({ tituloLivro: 'Livro Membro', totalPaginas: 150 });
+
+    const resSair = await request(app)
+      .delete(`/api/grupos/${grupoId}/membros/me`)
+      .set('Authorization', `Bearer ${tokenUsuario2}`);
+    expect(resSair.status).toBe(200);
+    expect(resSair.body.grupoExcluido).toBe(false);
+
+    const resDetalhes = await request(app)
+      .get(`/api/grupos/${grupoId}/detalhes`)
+      .set('Authorization', `Bearer ${tokenUsuario1}`);
+    expect(resDetalhes.status).toBe(200);
+    expect(resDetalhes.body.grupo.membros).toHaveLength(1);
+    expect(resDetalhes.body.ranking).toHaveLength(1);
+  });
+
+  it('Deve permitir ao criador expulsar membro e bloquear autoexpulsão', async () => {
+    const resCriar = await request(app)
+      .post('/api/grupos')
+      .set('Authorization', `Bearer ${tokenUsuario1}`)
+      .send({ nome: 'Clube Moderação' });
+    const grupoId = resCriar.body.grupo._id;
+    const criadorId = resCriar.body.grupo.criadorId._id;
+
+    const resEntrar = await request(app)
+      .post('/api/grupos/entrar')
+      .set('Authorization', `Bearer ${tokenUsuario2}`)
+      .send({ codigoConvite: resCriar.body.grupo.codigoConvite });
+    const membroId = resEntrar.body.grupo.membros.find(
+      (m: any) => m._id !== criadorId
+    )._id;
+
+    // Autoexpulsão bloqueada
+    const resAuto = await request(app)
+      .delete(`/api/grupos/${grupoId}/membros/${criadorId}`)
+      .set('Authorization', `Bearer ${tokenUsuario1}`);
+    expect(resAuto.status).toBe(400);
+
+    // Membro comum não pode expulsar
+    const resProibido = await request(app)
+      .delete(`/api/grupos/${grupoId}/membros/${criadorId}`)
+      .set('Authorization', `Bearer ${tokenUsuario2}`);
+    expect(resProibido.status).toBe(403);
+
+    // Criador expulsa membro
+    const resExpulsar = await request(app)
+      .delete(`/api/grupos/${grupoId}/membros/${membroId}`)
+      .set('Authorization', `Bearer ${tokenUsuario1}`);
+    expect(resExpulsar.status).toBe(200);
+    expect(resExpulsar.body.grupo.membros).toHaveLength(1);
+  });
+
+  it('Deve exigir confirmação do nome exato para excluir grupo em cascata', async () => {
+    const resCriar = await request(app)
+      .post('/api/grupos')
+      .set('Authorization', `Bearer ${tokenUsuario1}`)
+      .send({ nome: 'Clube Para Excluir' });
+    const grupoId = resCriar.body.grupo._id;
+
+    await request(app)
+      .post(`/api/grupos/${grupoId}/leituras`)
+      .set('Authorization', `Bearer ${tokenUsuario1}`)
+      .send({ tituloLivro: 'Livro Cascata', totalPaginas: 200 });
+
+    // Confirmação errada
+    const resErro = await request(app)
+      .delete(`/api/grupos/${grupoId}`)
+      .set('Authorization', `Bearer ${tokenUsuario1}`)
+      .send({ confirmacaoNome: 'Nome Errado' });
+    expect(resErro.status).toBe(400);
+
+    // Confirmação correta
+    const resOk = await request(app)
+      .delete(`/api/grupos/${grupoId}`)
+      .set('Authorization', `Bearer ${tokenUsuario1}`)
+      .send({ confirmacaoNome: 'Clube Para Excluir' });
+    expect(resOk.status).toBe(200);
+
+    const resDetalhes = await request(app)
+      .get(`/api/grupos/${grupoId}/detalhes`)
+      .set('Authorization', `Bearer ${tokenUsuario1}`);
+    expect(resDetalhes.status).toBe(404);
+  });
 });

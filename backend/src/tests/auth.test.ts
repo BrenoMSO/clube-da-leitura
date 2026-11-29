@@ -219,4 +219,148 @@ describe('Autenticação (/api/auth)', () => {
     expect(res.status).toBe(401);
     expect(res.body.mensagem).toBe('Credenciais incorretas.');
   });
+
+  describe('PATCH /api/auth/perfil', () => {
+    it('Deve atualizar nome, username e senha do usuário autenticado', async () => {
+      await request(app).post('/api/auth/registrar').send(usuarioMock);
+      const resLogin = await request(app)
+        .post('/api/auth/login')
+        .send({ identificador: usuarioMock.email, senha: usuarioMock.senha });
+      const token = resLogin.body.token;
+
+      const res = await request(app)
+        .patch('/api/auth/perfil')
+        .set('Authorization', `Bearer ${token}`)
+        .send({
+          nome: 'Leitor Atualizado',
+          username: 'leitor_atualizado',
+          senha: 'novaSenha123',
+        });
+
+      expect(res.status).toBe(200);
+      expect(res.body.usuario.nome).toBe('Leitor Atualizado');
+      expect(res.body.usuario.username).toBe('leitor_atualizado');
+
+      // Login com a nova senha deve funcionar
+      const resNovoLogin = await request(app)
+        .post('/api/auth/login')
+        .send({ identificador: 'leitor_atualizado', senha: 'novaSenha123' });
+      expect(resNovoLogin.status).toBe(200);
+    });
+
+    it('Não deve permitir atualizar para username já em uso (retorna 400)', async () => {
+      await request(app).post('/api/auth/registrar').send(usuarioMock);
+      await request(app).post('/api/auth/registrar').send({
+        nome: 'Outro Usuário',
+        username: 'outro_user',
+        email: 'outro@exemplo.com',
+        senha: 'senhaSegura123',
+      });
+      const resLogin = await request(app)
+        .post('/api/auth/login')
+        .send({ identificador: usuarioMock.email, senha: usuarioMock.senha });
+
+      const res = await request(app)
+        .patch('/api/auth/perfil')
+        .set('Authorization', `Bearer ${resLogin.body.token}`)
+        .send({ username: 'OUTRO_USER' });
+
+      expect(res.status).toBe(400);
+      expect(res.body.mensagem).toMatch(/já existe/i);
+    });
+  });
+
+  describe('DELETE /api/auth/conta', () => {
+    it('Deve exigir senha correta para excluir a conta (retorna 400/401)', async () => {
+      await request(app).post('/api/auth/registrar').send(usuarioMock);
+      const resLogin = await request(app)
+        .post('/api/auth/login')
+        .send({ identificador: usuarioMock.email, senha: usuarioMock.senha });
+      const token = resLogin.body.token;
+
+      const resSemSenha = await request(app)
+        .delete('/api/auth/conta')
+        .set('Authorization', `Bearer ${token}`)
+        .send({});
+      expect(resSemSenha.status).toBe(400);
+
+      const resSenhaErrada = await request(app)
+        .delete('/api/auth/conta')
+        .set('Authorization', `Bearer ${token}`)
+        .send({ senha: 'errada' });
+      expect(resSenhaErrada.status).toBe(401);
+    });
+
+    it('Deve excluir conta, remover leituras, transferir liderança e apagar grupos sem membros', async () => {
+      await request(app).post('/api/auth/registrar').send(usuarioMock);
+      await request(app).post('/api/auth/registrar').send({
+        nome: 'Segundo Membro',
+        username: 'segundo_membro',
+        email: 'segundo@exemplo.com',
+        senha: 'senhaSegura123',
+      });
+
+      const login1 = await request(app)
+        .post('/api/auth/login')
+        .send({ identificador: usuarioMock.email, senha: usuarioMock.senha });
+      const login2 = await request(app)
+        .post('/api/auth/login')
+        .send({ identificador: 'segundo_membro', senha: 'senhaSegura123' });
+
+      const token1 = login1.body.token;
+      const token2 = login2.body.token;
+      const user2Id = login2.body.usuario.id;
+
+      // Grupo solo (deve ser excluído ao apagar conta)
+      const grupoSolo = await request(app)
+        .post('/api/grupos')
+        .set('Authorization', `Bearer ${token1}`)
+        .send({ nome: 'Grupo Solo' });
+
+      // Grupo compartilhado (liderança deve ir para usuário 2)
+      const grupoCompartilhado = await request(app)
+        .post('/api/grupos')
+        .set('Authorization', `Bearer ${token1}`)
+        .send({ nome: 'Grupo Compartilhado' });
+
+      await request(app)
+        .post('/api/grupos/entrar')
+        .set('Authorization', `Bearer ${token2}`)
+        .send({ codigoConvite: grupoCompartilhado.body.grupo.codigoConvite });
+
+      // Adicionar leitura no grupo compartilhado
+      await request(app)
+        .post(`/api/grupos/${grupoCompartilhado.body.grupo._id}/leituras`)
+        .set('Authorization', `Bearer ${token1}`)
+        .send({ tituloLivro: 'Duna', totalPaginas: 500 });
+
+      const resDelete = await request(app)
+        .delete('/api/auth/conta')
+        .set('Authorization', `Bearer ${token1}`)
+        .send({ senha: usuarioMock.senha });
+
+      expect(resDelete.status).toBe(200);
+
+      // Login não deve mais funcionar
+      const resLoginPos = await request(app)
+        .post('/api/auth/login')
+        .send({ identificador: usuarioMock.email, senha: usuarioMock.senha });
+      expect(resLoginPos.status).toBe(401);
+
+      // Grupo compartilhado deve existir com usuário 2 como criador e 1 membro
+      const resDetalhes = await request(app)
+        .get(`/api/grupos/${grupoCompartilhado.body.grupo._id}/detalhes`)
+        .set('Authorization', `Bearer ${token2}`);
+      expect(resDetalhes.status).toBe(200);
+      expect(resDetalhes.body.grupo.criadorId._id).toBe(user2Id);
+      expect(resDetalhes.body.grupo.membros).toHaveLength(1);
+      expect(resDetalhes.body.ranking).toHaveLength(1);
+
+      // Grupo solo não deve existir
+      const resSolo = await request(app)
+        .get(`/api/grupos/${grupoSolo.body.grupo._id}/detalhes`)
+        .set('Authorization', `Bearer ${token2}`);
+      expect(resSolo.status).toBe(404);
+    });
+  });
 });

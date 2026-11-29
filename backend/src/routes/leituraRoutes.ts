@@ -168,4 +168,100 @@ router.patch('/:leituraId/avaliar', (req, res) =>
   leituraController.avaliar(req, res)
 );
 
+/**
+ * @openapi
+ * /api/leituras/{leituraId}:
+ *   patch:
+ *     summary: Atualizar total de páginas da leitura
+ *     description: Permite ao dono da leitura corrigir o total de páginas do livro, recalculando conclusão e avaliação se necessário.
+ *     tags:
+ *       - Leituras
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: leituraId
+ *         required: true
+ *         schema:
+ *           type: string
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - totalPaginas
+ *             properties:
+ *               totalPaginas:
+ *                 type: integer
+ *                 minimum: 1
+ *                 example: 500
+ *     responses:
+ *       200:
+ *         description: Leitura atualizada com sucesso.
+ *       400:
+ *         description: Total de páginas inválido.
+ *       401:
+ *         description: Não autenticado.
+ *       403:
+ *         description: Sem permissão para alterar esta leitura.
+ *       404:
+ *         description: Leitura não encontrada.
+ *   delete:
+ *     summary: Remover livro da competição
+ *     description: Exclui a leitura do grupo. Pode ser executado pelo dono da leitura ou pelo criador do grupo.
+ *     tags:
+ *       - Leituras
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: leituraId
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Leitura removida com sucesso.
+ *       401:
+ *         description: Não autenticado.
+ *       403:
+ *         description: Sem permissão para remover esta leitura.
+ *       404:
+ *         description: Leitura não encontrada.
+ */
+router.patch('/:leituraId', (req, res) => leituraController.atualizar(req, res));
+router.delete('/:leituraId', (req, res) => leituraController.excluir(req, res));
+
+/**
+ * @openapi
+ * /api/leituras/{leituraId}/avaliacao:
+ *   delete:
+ *     summary: Remover avaliação da leitura
+ *     description: Remove apenas a nota de avaliação (estrelas) da leitura sem apagar o livro nem o progresso.
+ *     tags:
+ *       - Leituras
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: leituraId
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Avaliação removida com sucesso.
+ *       401:
+ *         description: Não autenticado.
+ *       403:
+ *         description: Sem permissão para remover a avaliação desta leitura.
+ *       404:
+ *         description: Leitura não encontrada.
+ */
+router.delete('/:leituraId/avaliacao', (req, res) =>
+  leituraController.removerAvaliacao(req, res)
+);
+
 export default router;

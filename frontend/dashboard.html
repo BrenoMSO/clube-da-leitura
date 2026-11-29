@@ -92,6 +92,29 @@
         <!-- Injetado dinamicamente via dashboard.js -->
       </div>
     </section>
+
+    <!-- Seção Zona de Perigo: Excluir Conta -->
+    <section class="card" style="margin-top: 2.5rem; border-color: #fecaca;">
+      <h2 class="card-title" style="color: var(--danger);">⚠️ Zona de Perigo</h2>
+      <p class="card-subtitle">
+        Excluir sua conta removerá permanentemente seu perfil, suas leituras e transferirá ou encerrará seus grupos.
+      </p>
+      <form id="form-excluir-conta" style="display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: flex-end;">
+        <div class="form-group" style="flex: 1; min-width: 220px; margin-bottom: 0;">
+          <label for="senha-excluir-conta">Confirme sua senha atual</label>
+          <input
+            type="password"
+            id="senha-excluir-conta"
+            class="form-control"
+            placeholder="Digite sua senha para confirmar"
+            required
+          >
+        </div>
+        <button type="submit" id="btn-excluir-conta" class="btn btn-danger">
+          Excluir Minha Conta
+        </button>
+      </form>
+    </section>
   </main>
 
   <footer class="footer">

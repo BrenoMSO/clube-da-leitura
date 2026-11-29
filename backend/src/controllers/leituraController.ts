@@ -201,6 +201,166 @@ export class LeituraController {
       });
     }
   }
+
+  async atualizar(req: Request, res: Response): Promise<void> {
+    try {
+      const usuarioId = req.usuarioId;
+      const leituraId = getParamString(req.params.leituraId);
+      const { totalPaginas } = req.body;
+
+      if (!usuarioId) {
+        res.status(401).json({ mensagem: 'Usuário não autenticado.' });
+        return;
+      }
+
+      if (!leituraId || !Types.ObjectId.isValid(leituraId)) {
+        res.status(400).json({ mensagem: 'ID de leitura inválido.' });
+        return;
+      }
+
+      const leitura = await Leitura.findById(leituraId);
+      if (!leitura) {
+        res.status(404).json({ mensagem: 'Registro de leitura não encontrado.' });
+        return;
+      }
+
+      if (leitura.usuarioId.toString() !== usuarioId) {
+        res.status(403).json({
+          mensagem: 'Você não tem permissão para alterar esta leitura.',
+        });
+        return;
+      }
+
+      const totalPaginasNum = Number(totalPaginas);
+      if (
+        totalPaginas === undefined ||
+        isNaN(totalPaginasNum) ||
+        !Number.isInteger(totalPaginasNum) ||
+        totalPaginasNum <= 0
+      ) {
+        res.status(400).json({
+          mensagem: 'O total de páginas deve ser um número inteiro maior que zero.',
+        });
+        return;
+      }
+
+      leitura.totalPaginas = totalPaginasNum;
+      if (leitura.paginasLidas > totalPaginasNum) {
+        leitura.paginasLidas = totalPaginasNum;
+      }
+
+      if (leitura.paginasLidas === totalPaginasNum) {
+        leitura.concluido = true;
+      } else {
+        leitura.concluido = false;
+        leitura.avaliacao = undefined;
+      }
+
+      await leitura.save();
+
+      res.status(200).json({
+        mensagem: 'Leitura atualizada com sucesso!',
+        leitura,
+      });
+    } catch (error: any) {
+      res.status(500).json({
+        mensagem: 'Erro interno ao atualizar leitura.',
+        detalhes: error.message,
+      });
+    }
+  }
+
+  async removerAvaliacao(req: Request, res: Response): Promise<void> {
+    try {
+      const usuarioId = req.usuarioId;
+      const leituraId = getParamString(req.params.leituraId);
+
+      if (!usuarioId) {
+        res.status(401).json({ mensagem: 'Usuário não autenticado.' });
+        return;
+      }
+
+      if (!leituraId || !Types.ObjectId.isValid(leituraId)) {
+        res.status(400).json({ mensagem: 'ID de leitura inválido.' });
+        return;
+      }
+
+      const leitura = await Leitura.findById(leituraId);
+      if (!leitura) {
+        res.status(404).json({ mensagem: 'Registro de leitura não encontrado.' });
+        return;
+      }
+
+      if (leitura.usuarioId.toString() !== usuarioId) {
+        res.status(403).json({
+          mensagem: 'Você não tem permissão para remover a avaliação desta leitura.',
+        });
+        return;
+      }
+
+      leitura.avaliacao = undefined;
+      await leitura.save();
+
+      res.status(200).json({
+        mensagem: 'Avaliação removida com sucesso.',
+        leitura,
+      });
+    } catch (error: any) {
+      res.status(500).json({
+        mensagem: 'Erro interno ao remover avaliação.',
+        detalhes: error.message,
+      });
+    }
+  }
+
+  async excluir(req: Request, res: Response): Promise<void> {
+    try {
+      const usuarioId = req.usuarioId;
+      const leituraId = getParamString(req.params.leituraId);
+
+      if (!usuarioId) {
+        res.status(401).json({ mensagem: 'Usuário não autenticado.' });
+        return;
+      }
+
+      if (!leituraId || !Types.ObjectId.isValid(leituraId)) {
+        res.status(400).json({ mensagem: 'ID de leitura inválido.' });
+        return;
+      }
+
+      const leitura = await Leitura.findById(leituraId);
+      if (!leitura) {
+        res.status(404).json({ mensagem: 'Registro de leitura não encontrado.' });
+        return;
+      }
+
+      const ehDono = leitura.usuarioId.toString() === usuarioId;
+      let ehCriadorGrupo = false;
+
+      if (!ehDono) {
+        const grupo = await Grupo.findById(leitura.grupoId);
+        ehCriadorGrupo = grupo ? grupo.criadorId.toString() === usuarioId : false;
+      }
+
+      if (!ehDono && !ehCriadorGrupo) {
+        res.status(403).json({
+          mensagem: 'Você não tem permissão para remover esta leitura.',
+        });
+        return;
+      }
+
+      await Leitura.findByIdAndDelete(leituraId);
+
+      res.status(200).json({
+        mensagem: 'Leitura removida com sucesso.',
+      });
+    } catch (error: any) {
+      res.status(500).json({
+        mensagem: 'Erro interno ao excluir leitura.',
+        detalhes: error.message,
+      });
+    }
+  }
 }
 
 export const leituraController = new LeituraController();

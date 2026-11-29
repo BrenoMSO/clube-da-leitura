@@ -31,11 +31,14 @@ document.addEventListener('DOMContentLoaded', async () => {
   const grupoDescEl = document.getElementById('grupo-desc');
   const grupoCodigoEl = document.getElementById('grupo-codigo');
   const btnCopiarCodigo = document.getElementById('btn-copiar-codigo');
+  const btnSairGrupo = document.getElementById('btn-sair-grupo');
+  const btnExcluirGrupo = document.getElementById('btn-excluir-grupo');
 
   // Elementos do Ranking
   const loadingRanking = document.getElementById('loading-ranking');
   const tabelaRanking = document.getElementById('tabela-ranking');
   const rankingBody = document.getElementById('ranking-body');
+  const thAcoesRanking = document.getElementById('th-acoes-ranking');
 
   // Elementos da Busca de Livros (Debounce)
   const inputBuscaLivro = document.getElementById('input-busca-livro');
@@ -48,6 +51,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   const listaLeituras = document.getElementById('lista-leituras');
 
   let codigoAtual = '';
+  let nomeGrupoAtual = '';
 
   btnCopiarCodigo.addEventListener('click', () => {
     if (!codigoAtual) return;
@@ -56,6 +60,71 @@ document.addEventListener('DOMContentLoaded', async () => {
     }).catch(() => {
       showNotification(`Código: ${codigoAtual}`, 'info');
     });
+  });
+
+  // Sair do grupo (DELETE /api/grupos/:grupoId/membros/me)
+  btnSairGrupo.addEventListener('click', async () => {
+    const confirmou = window.confirm(
+      `Tem certeza que deseja sair do grupo "${nomeGrupoAtual || 'atual'}"? Suas leituras neste grupo serão removidas.`
+    );
+    if (!confirmou) return;
+
+    btnSairGrupo.disabled = true;
+    try {
+      const response = await authFetch(`/api/grupos/${grupoId}/membros/me`, {
+        method: 'DELETE'
+      });
+      if (!response) return;
+
+      const data = await response.json();
+      if (!response.ok) {
+        throw new Error(data.mensagem || 'Erro ao sair do grupo.');
+      }
+
+      showNotification(data.mensagem || 'Você saiu do grupo com sucesso.', 'success');
+      setTimeout(() => {
+        window.location.href = 'dashboard.html';
+      }, 900);
+    } catch (error) {
+      btnSairGrupo.disabled = false;
+      showNotification(error.message, 'error');
+    }
+  });
+
+  // Excluir grupo em cascata (DELETE /api/grupos/:grupoId)
+  btnExcluirGrupo.addEventListener('click', async () => {
+    if (!nomeGrupoAtual) return;
+    const confirmacaoNome = window.prompt(
+      `Atenção: esta ação excluirá permanentemente o grupo e todas as leituras.\nPara confirmar, digite o nome exato do grupo:\n"${nomeGrupoAtual}"`
+    );
+    if (confirmacaoNome === null) return;
+
+    if (confirmacaoNome.trim() !== nomeGrupoAtual) {
+      showNotification('Nome do grupo não confere. Exclusão cancelada.', 'error');
+      return;
+    }
+
+    btnExcluirGrupo.disabled = true;
+    try {
+      const response = await authFetch(`/api/grupos/${grupoId}`, {
+        method: 'DELETE',
+        body: JSON.stringify({ confirmacaoNome: confirmacaoNome.trim() })
+      });
+      if (!response) return;
+
+      const data = await response.json();
+      if (!response.ok) {
+        throw new Error(data.mensagem || 'Erro ao excluir grupo.');
+      }
+
+      showNotification(data.mensagem || 'Grupo excluído com sucesso.', 'success');
+      setTimeout(() => {
+        window.location.href = 'dashboard.html';
+      }, 900);
+    } catch (error) {
+      btnExcluirGrupo.disabled = false;
+      showNotification(error.message, 'error');
+    }
   });
 
   // Função utilitária de Debounce de 500ms
@@ -92,9 +161,18 @@ document.addEventListener('DOMContentLoaded', async () => {
 
       // Atualiza Cabeçalho
       codigoAtual = grupo.codigoConvite;
+      nomeGrupoAtual = grupo.nome;
       grupoNomeEl.textContent = grupo.nome;
       grupoDescEl.textContent = grupo.descricao || 'Sem descrição cadastrada.';
       grupoCodigoEl.textContent = grupo.codigoConvite;
+
+      const criadorId = grupo.criadorId && typeof grupo.criadorId === 'object'
+        ? grupo.criadorId._id
+        : grupo.criadorId;
+      const ehCriador = Boolean(user && criadorId === user.id);
+
+      btnExcluirGrupo.style.display = ehCriador ? 'inline-flex' : 'none';
+      thAcoesRanking.style.display = ehCriador ? 'table-cell' : 'none';
 
       // Renderiza Ranking
       loadingRanking.style.display = 'none';
@@ -112,6 +190,14 @@ document.addEventListener('DOMContentLoaded', async () => {
           else if (item.posicao === 3) medalha = '🥉 ';
 
           const userHandle = item.username ? ` <span style="color: var(--text-muted); font-size: 0.85em;">(@${escapeHtml(item.username)})</span>` : '';
+          const acoesCell = ehCriador
+            ? `<td style="text-align: right;">${
+                !isCurrentUser
+                  ? `<button type="button" class="btn btn-outline btn-sm btn-expulsar-membro" data-usuario-id="${item.usuarioId}" data-usuario-nome="${escapeHtml(item.nome)}" style="color: var(--danger); border-color: var(--danger);">Expulsar</button>`
+                  : '<span style="font-size: 0.75rem; color: var(--text-muted);">Criador</span>'
+              }</td>`
+            : '';
+
           tr.innerHTML = `
             <td class="ranking-pos">${medalha}${item.posicao}º</td>
             <td>
@@ -120,9 +206,39 @@ document.addEventListener('DOMContentLoaded', async () => {
             </td>
             <td style="text-align: right; font-weight: 600;">${item.pontos} pág.</td>
             <td style="text-align: right; font-weight: 700; color: var(--primary);">${item.pontos} pts</td>
+            ${acoesCell}
           `;
           rankingBody.appendChild(tr);
         });
+
+        if (ehCriador) {
+          document.querySelectorAll('.btn-expulsar-membro').forEach((btn) => {
+            btn.addEventListener('click', async () => {
+              const targetUsuarioId = btn.getAttribute('data-usuario-id');
+              const targetNome = btn.getAttribute('data-usuario-nome') || 'este membro';
+              const confirmou = window.confirm(
+                `Deseja expulsar ${targetNome} do grupo? As leituras desse membro neste grupo serão removidas.`
+              );
+              if (!confirmou) return;
+
+              btn.disabled = true;
+              try {
+                const res = await authFetch(`/api/grupos/${grupoId}/membros/${targetUsuarioId}`, {
+                  method: 'DELETE'
+                });
+                if (!res) return;
+                const dataRes = await res.json();
+                if (!res.ok) throw new Error(dataRes.mensagem || 'Erro ao expulsar membro.');
+                showNotification(dataRes.mensagem || 'Membro removido do grupo.', 'success');
+                await carregarDetalhesGrupo();
+              } catch (err) {
+                btn.disabled = false;
+                showNotification(err.message, 'error');
+              }
+            });
+          });
+        }
+
         tabelaRanking.style.display = 'table';
       }
 
@@ -185,7 +301,12 @@ document.addEventListener('DOMContentLoaded', async () => {
                       <span class="star ${leitura.avaliacao && leitura.avaliacao >= star ? 'active' : ''}" data-nota="${star}">★</span>
                     `).join('')}
                   </div>
+                  ${leitura.avaliacao ? `<button type="button" class="btn btn-outline btn-sm btn-remover-avaliacao" data-id="${leitura._id}" style="padding: 0.2rem 0.45rem; font-size: 0.75rem;">Remover nota</button>` : ''}
                 </div>
+
+                <button type="button" class="btn btn-outline btn-sm btn-remover-leitura" data-id="${leitura._id}" data-titulo="${escapeHtml(leitura.tituloLivro)}" style="color: var(--danger); border-color: var(--danger);">
+                  Remover Livro
+                </button>
               </div>
             </div>
           `;
@@ -245,6 +366,54 @@ document.addEventListener('DOMContentLoaded', async () => {
             });
           });
         });
+
+        // Remover avaliação (DELETE /api/leituras/:leituraId/avaliacao)
+        document.querySelectorAll('.btn-remover-avaliacao').forEach((btn) => {
+          btn.addEventListener('click', async () => {
+            const leituraId = btn.getAttribute('data-id');
+            btn.disabled = true;
+            try {
+              const res = await authFetch(`/api/leituras/${leituraId}/avaliacao`, {
+                method: 'DELETE'
+              });
+              if (!res) return;
+              const dataRes = await res.json();
+              if (!res.ok) throw new Error(dataRes.mensagem || 'Erro ao remover avaliação.');
+              showNotification(dataRes.mensagem || 'Avaliação removida com sucesso.', 'success');
+              await carregarDetalhesGrupo();
+            } catch (err) {
+              btn.disabled = false;
+              showNotification(err.message, 'error');
+            }
+          });
+        });
+
+        // Remover leitura do grupo (DELETE /api/leituras/:leituraId)
+        document.querySelectorAll('.btn-remover-leitura').forEach((btn) => {
+          btn.addEventListener('click', async () => {
+            const leituraId = btn.getAttribute('data-id');
+            const titulo = btn.getAttribute('data-titulo') || 'este livro';
+            const confirmou = window.confirm(
+              `Deseja remover "${titulo}" da sua lista de leituras neste grupo?`
+            );
+            if (!confirmou) return;
+
+            btn.disabled = true;
+            try {
+              const res = await authFetch(`/api/leituras/${leituraId}`, {
+                method: 'DELETE'
+              });
+              if (!res) return;
+              const dataRes = await res.json();
+              if (!res.ok) throw new Error(dataRes.mensagem || 'Erro ao remover leitura.');
+              showNotification(dataRes.mensagem || 'Leitura removida com sucesso.', 'success');
+              await carregarDetalhesGrupo();
+            } catch (err) {
+              btn.disabled = false;
+              showNotification(err.message, 'error');
+            }
+          });
+        });
       }
 
     } catch (error) {
@@ -257,95 +426,143 @@ document.addEventListener('DOMContentLoaded', async () => {
   // ==========================================
   // BUSCA COM DEBOUNCE (500ms) - REGRA DO BACKLOG
   // ==========================================
+  const cacheBuscaLivros = new Map();
+  let buscaAtualId = 0;
+
+  function sanitizarTermoBusca(termo) {
+    return termo
+      .replace(/[^\p{L}\p{N}\s\-':]/gu, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  function normalizarChaveBusca(termo) {
+    return termo
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .trim();
+  }
+
+  function renderizarResultadosBusca(livros, termo) {
+    resultadosBusca.innerHTML = '';
+
+    if (!Array.isArray(livros) || livros.length === 0) {
+      resultadosBusca.innerHTML = `
+        <div style="padding: 1rem; text-align: center; color: var(--text-muted); font-size: 0.9rem;">
+          Nenhum livro encontrado para "${escapeHtml(termo)}".
+        </div>
+      `;
+      resultadosBusca.style.display = 'block';
+      return;
+    }
+
+    livros.forEach((livro) => {
+      const item = document.createElement('div');
+      item.style.cssText = `
+        display: flex;
+        align-items: center;
+        gap: 1rem;
+        padding: 0.75rem;
+        border-bottom: 1px solid var(--border);
+        background: #ffffff;
+      `;
+
+      const capa = livro.capaUrl
+        ? `<img src="${escapeHtml(livro.capaUrl)}" alt="" style="width: 44px; height: 60px; object-fit: cover; border-radius: 4px;">`
+        : `<div style="width: 44px; height: 60px; background: #e2e8f0; display:flex; align-items:center; justify-content:center; border-radius: 4px;">📖</div>`;
+
+      item.innerHTML = `
+        ${capa}
+        <div style="flex: 1; min-width: 0;">
+          <strong style="display: block; font-size: 0.9rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
+            ${escapeHtml(livro.tituloLivro)}
+          </strong>
+          <small style="color: var(--text-muted); display: block;">
+            ${escapeHtml(livro.autor)} &bull; ${livro.totalPaginas > 0 ? livro.totalPaginas + ' páginas' : 'Páginas não informadas'}
+          </small>
+        </div>
+        <button class="btn btn-primary btn-sm btn-adicionar-livro">
+          + Adicionar
+        </button>
+      `;
+
+      const btnAdd = item.querySelector('.btn-adicionar-livro');
+      btnAdd.addEventListener('click', async () => {
+        btnAdd.disabled = true;
+        btnAdd.textContent = 'Adicionando...';
+        await adicionarLivroAoGrupo(livro);
+      });
+
+      resultadosBusca.appendChild(item);
+    });
+
+    resultadosBusca.style.display = 'block';
+  }
+
   async function executarBuscaLivros(termo) {
+    const termoSanitizado = sanitizarTermoBusca(termo);
+    if (termoSanitizado.length < 2) {
+      buscaSpinner.style.display = 'none';
+      resultadosBusca.style.display = 'none';
+      resultadosBusca.innerHTML = '';
+      return;
+    }
+
+    const chaveCache = normalizarChaveBusca(termoSanitizado);
+    if (cacheBuscaLivros.has(chaveCache)) {
+      buscaSpinner.style.display = 'none';
+      renderizarResultadosBusca(cacheBuscaLivros.get(chaveCache), termoSanitizado);
+      return;
+    }
+
+    const requestId = ++buscaAtualId;
     buscaSpinner.style.display = 'block';
 
     try {
-      const response = await authFetch(`/api/livros/buscar?q=${encodeURIComponent(termo)}`);
-      if (!response) return;
+      const response = await authFetch(`/api/livros/buscar?q=${encodeURIComponent(termoSanitizado)}`);
+      if (!response || requestId !== buscaAtualId) return;
 
-      const livros = await response.json();
-      buscaSpinner.style.display = 'none';
-      resultadosBusca.innerHTML = '';
+      const data = await response.json();
+      if (requestId !== buscaAtualId) return;
 
-      if (!Array.isArray(livros) || livros.length === 0) {
-        resultadosBusca.innerHTML = `
-          <div style="padding: 1rem; text-align: center; color: var(--text-muted); font-size: 0.9rem;">
-            Nenhum livro encontrado para "${escapeHtml(termo)}".
-          </div>
-        `;
-        resultadosBusca.style.display = 'block';
-        return;
+      if (!response.ok) {
+        throw new Error(data?.mensagem || 'Erro ao pesquisar livros no catálogo.');
       }
 
-      livros.forEach((livro) => {
-        const item = document.createElement('div');
-        item.style.cssText = `
-          display: flex;
-          align-items: center;
-          gap: 1rem;
-          padding: 0.75rem;
-          border-bottom: 1px solid var(--border);
-          background: #ffffff;
-        `;
-
-        const capa = livro.capaUrl
-          ? `<img src="${livro.capaUrl}" alt="" style="width: 44px; height: 60px; object-fit: cover; border-radius: 4px;">`
-          : `<div style="width: 44px; height: 60px; background: #e2e8f0; display:flex; align-items:center; justify-content:center; border-radius: 4px;">📖</div>`;
-
-        item.innerHTML = `
-          ${capa}
-          <div style="flex: 1; min-width: 0;">
-            <strong style="display: block; font-size: 0.9rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
-              ${escapeHtml(livro.tituloLivro)}
-            </strong>
-            <small style="color: var(--text-muted); display: block;">
-              ${escapeHtml(livro.autor)} &bull; ${livro.totalPaginas > 0 ? livro.totalPaginas + ' páginas' : 'Páginas não informadas'}
-            </small>
-          </div>
-          <button class="btn btn-primary btn-sm btn-adicionar-livro">
-            + Adicionar
-          </button>
-        `;
-
-        const btnAdd = item.querySelector('.btn-adicionar-livro');
-        btnAdd.addEventListener('click', async () => {
-          btnAdd.disabled = true;
-          btnAdd.textContent = 'Adicionando...';
-          await adicionarLivroAoGrupo(livro);
-        });
-
-        resultadosBusca.appendChild(item);
-      });
-
-      resultadosBusca.style.display = 'block';
-
-    } catch (err) {
       buscaSpinner.style.display = 'none';
-      showNotification('Erro ao pesquisar livros no catálogo.', 'error');
+      cacheBuscaLivros.set(chaveCache, Array.isArray(data) ? data : []);
+      renderizarResultadosBusca(data, termoSanitizado);
+    } catch (err) {
+      if (requestId !== buscaAtualId) return;
+      buscaSpinner.style.display = 'none';
+      showNotification(err.message || 'Erro ao pesquisar livros no catálogo.', 'error');
     }
   }
 
   // Aplicação da regra do Debounce de 500ms e mínimo de 2 caracteres
   const debouncedBuscar = debounce(async (termo) => {
-    if (!termo || termo.trim().length <= 2) {
+    const termoSanitizado = sanitizarTermoBusca(termo);
+    if (termoSanitizado.length < 2) {
+      buscaAtualId++;
       resultadosBusca.style.display = 'none';
       resultadosBusca.innerHTML = '';
       buscaSpinner.style.display = 'none';
       return;
     }
-    await executarBuscaLivros(termo.trim());
+    await executarBuscaLivros(termoSanitizado);
   }, 500);
 
   inputBuscaLivro.addEventListener('input', (e) => {
-    const termo = e.target.value;
-    if (termo.trim().length > 2) {
+    const termoSanitizado = sanitizarTermoBusca(e.target.value);
+    if (termoSanitizado.length >= 2) {
       buscaSpinner.style.display = 'block';
     } else {
+      buscaAtualId++;
       buscaSpinner.style.display = 'none';
       resultadosBusca.style.display = 'none';
     }
-    debouncedBuscar(termo);
+    debouncedBuscar(e.target.value);
   });
 
   // Adicionar livro ao grupo

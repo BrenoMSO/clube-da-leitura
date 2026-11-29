@@ -191,6 +191,52 @@ document.addEventListener('DOMContentLoaded', async () => {
     })[m]);
   }
 
+  // Excluir conta (DELETE /api/auth/conta)
+  const formExcluirConta = document.getElementById('form-excluir-conta');
+  const btnExcluirConta = document.getElementById('btn-excluir-conta');
+  if (formExcluirConta) {
+    formExcluirConta.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const senhaInput = document.getElementById('senha-excluir-conta');
+      const senha = senhaInput.value;
+
+      if (!senha) {
+        showNotification('Informe sua senha atual para excluir a conta.', 'error');
+        return;
+      }
+
+      const confirmou = window.confirm(
+        'Tem certeza absoluta que deseja excluir sua conta permanentemente? Esta ação não pode ser desfeita.'
+      );
+      if (!confirmou) return;
+
+      btnExcluirConta.disabled = true;
+      btnExcluirConta.textContent = 'Excluindo...';
+
+      try {
+        const response = await authFetch('/api/auth/conta', {
+          method: 'DELETE',
+          body: JSON.stringify({ senha })
+        });
+        if (!response) return;
+
+        const data = await response.json();
+        if (!response.ok) {
+          throw new Error(data.mensagem || 'Erro ao excluir conta.');
+        }
+
+        showNotification(data.mensagem || 'Conta excluída com sucesso.', 'success');
+        setTimeout(() => {
+          logout();
+        }, 900);
+      } catch (error) {
+        btnExcluirConta.disabled = false;
+        btnExcluirConta.textContent = 'Excluir Minha Conta';
+        showNotification(error.message, 'error');
+      }
+    });
+  }
+
   // Inicialização
   await carregarGrupos();
 });

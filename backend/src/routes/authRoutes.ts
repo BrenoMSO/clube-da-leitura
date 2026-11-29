@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { authController } from '../controllers/authController';
+import { authMiddleware } from '../middlewares/authMiddleware';
 
 const router = Router();
 
@@ -136,5 +137,128 @@ router.post('/registrar', (req, res) => authController.registrar(req, res));
  *               $ref: '#/components/schemas/ErrorResponse'
  */
 router.post('/login', (req, res) => authController.login(req, res));
+
+/**
+ * @openapi
+ * /api/auth/perfil:
+ *   patch:
+ *     summary: Atualizar perfil do usuário autenticado
+ *     description: Atualiza nome, username ou senha do usuário logado.
+ *     tags:
+ *       - Autenticação
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               nome:
+ *                 type: string
+ *                 minLength: 2
+ *                 example: Maria Souza
+ *               username:
+ *                 type: string
+ *                 minLength: 2
+ *                 example: mariasouza
+ *               senha:
+ *                 type: string
+ *                 format: password
+ *                 minLength: 6
+ *                 example: novaSenha123
+ *     responses:
+ *       200:
+ *         description: Perfil atualizado com sucesso.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 mensagem:
+ *                   type: string
+ *                   example: Perfil atualizado com sucesso!
+ *                 usuario:
+ *                   $ref: '#/components/schemas/UsuarioResposta'
+ *       400:
+ *         description: Dados inválidos ou username já em uso.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       401:
+ *         description: Não autenticado.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       404:
+ *         description: Usuário não encontrado.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ */
+router.patch('/perfil', authMiddleware, (req, res) =>
+  authController.atualizarPerfil(req, res)
+);
+
+/**
+ * @openapi
+ * /api/auth/conta:
+ *   delete:
+ *     summary: Excluir conta do usuário autenticado
+ *     description: Remove permanentemente a conta do usuário, suas leituras e sua participação nos grupos, mediante confirmação com a senha atual.
+ *     tags:
+ *       - Autenticação
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - senha
+ *             properties:
+ *               senha:
+ *                 type: string
+ *                 format: password
+ *                 example: senha123
+ *     responses:
+ *       200:
+ *         description: Conta excluída com sucesso.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 mensagem:
+ *                   type: string
+ *                   example: Conta excluída com sucesso.
+ *       400:
+ *         description: Senha de confirmação não informada.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       401:
+ *         description: Não autenticado ou senha incorreta.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       404:
+ *         description: Usuário não encontrado.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ */
+router.delete('/conta', authMiddleware, (req, res) =>
+  authController.excluirConta(req, res)
+);
 
 export default router;

@@ -129,4 +129,55 @@ describe('Leituras e Progresso (/api/leituras)', () => {
     expect(resAvaliarSucesso.status).toBe(200);
     expect(resAvaliarSucesso.body.leitura.avaliacao).toBe(5);
   });
+
+  it('Deve atualizar totalPaginas, remover avaliação e excluir leitura', async () => {
+    const resAdd = await request(app)
+      .post(`/api/grupos/${grupoId}/leituras`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        tituloLivro: 'Fundação',
+        autor: 'Isaac Asimov',
+        totalPaginas: 300,
+      });
+    const leituraId = resAdd.body.leitura._id;
+
+    // Avançar para 250 páginas e corrigir totalPaginas para 240 (deve ajustar e concluir)
+    await request(app)
+      .patch(`/api/leituras/${leituraId}/progresso`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ paginasLidas: 250 });
+
+    const resUpdateTotal = await request(app)
+      .patch(`/api/leituras/${leituraId}`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ totalPaginas: 240 });
+    expect(resUpdateTotal.status).toBe(200);
+    expect(resUpdateTotal.body.leitura.totalPaginas).toBe(240);
+    expect(resUpdateTotal.body.leitura.paginasLidas).toBe(240);
+    expect(resUpdateTotal.body.leitura.concluido).toBe(true);
+
+    // Avaliar e depois remover avaliação sem apagar a leitura
+    await request(app)
+      .patch(`/api/leituras/${leituraId}/avaliar`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ avaliacao: 4 });
+
+    const resRemoverAval = await request(app)
+      .delete(`/api/leituras/${leituraId}/avaliacao`)
+      .set('Authorization', `Bearer ${token}`);
+    expect(resRemoverAval.status).toBe(200);
+    expect(resRemoverAval.body.leitura.avaliacao).toBeUndefined();
+
+    // Excluir leitura
+    const resDelete = await request(app)
+      .delete(`/api/leituras/${leituraId}`)
+      .set('Authorization', `Bearer ${token}`);
+    expect(resDelete.status).toBe(200);
+
+    const resDetalhes = await request(app)
+      .get(`/api/grupos/${grupoId}/detalhes`)
+      .set('Authorization', `Bearer ${token}`);
+    expect(resDetalhes.body.minhasLeituras).toHaveLength(0);
+    expect(resDetalhes.body.ranking[0].pontos).toBe(0);
+  });
 });

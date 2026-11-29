@@ -326,4 +326,180 @@ router.get('/:grupoId/detalhes', (req, res) => grupoController.detalhes(req, res
  */
 router.post('/:grupoId/leituras', (req, res) => leituraController.registrarNoGrupo(req, res));
 
+/**
+ * @openapi
+ * /api/grupos/{grupoId}:
+ *   patch:
+ *     summary: Editar informações do grupo
+ *     description: Atualiza nome e/ou descrição do grupo. Apenas o criador pode executar.
+ *     tags:
+ *       - Grupos
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: grupoId
+ *         required: true
+ *         schema:
+ *           type: string
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               nome:
+ *                 type: string
+ *                 minLength: 3
+ *                 example: Clube de Sci-Fi Clássica
+ *               descricao:
+ *                 type: string
+ *                 example: Nova descrição do grupo.
+ *     responses:
+ *       200:
+ *         description: Grupo atualizado com sucesso.
+ *       400:
+ *         description: Dados inválidos.
+ *       401:
+ *         description: Não autenticado.
+ *       403:
+ *         description: Apenas o criador pode editar o grupo.
+ *       404:
+ *         description: Grupo não encontrado.
+ *   delete:
+ *     summary: Excluir grupo permanentemente
+ *     description: Remove todas as leituras do grupo e exclui o grupo. Exige confirmação com o nome exato do grupo. Apenas o criador pode executar.
+ *     tags:
+ *       - Grupos
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: grupoId
+ *         required: true
+ *         schema:
+ *           type: string
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - confirmacaoNome
+ *             properties:
+ *               confirmacaoNome:
+ *                 type: string
+ *                 example: Clube de Ficção Científica
+ *     responses:
+ *       200:
+ *         description: Grupo excluído com sucesso.
+ *       400:
+ *         description: Confirmação ausente ou nome não coincide.
+ *       401:
+ *         description: Não autenticado.
+ *       403:
+ *         description: Apenas o criador pode excluir o grupo.
+ *       404:
+ *         description: Grupo não encontrado.
+ */
+router.patch('/:grupoId', (req, res) => grupoController.atualizar(req, res));
+router.delete('/:grupoId', (req, res) => grupoController.excluir(req, res));
+
+/**
+ * @openapi
+ * /api/grupos/{grupoId}/codigo-convite:
+ *   patch:
+ *     summary: Gerar novo código de convite
+ *     description: Gera um novo código de convite de 6 caracteres para o grupo. Apenas o criador pode executar.
+ *     tags:
+ *       - Grupos
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: grupoId
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Código de convite atualizado com sucesso.
+ *       401:
+ *         description: Não autenticado.
+ *       403:
+ *         description: Apenas o criador pode gerar um novo código.
+ *       404:
+ *         description: Grupo não encontrado.
+ */
+router.patch('/:grupoId/codigo-convite', (req, res) =>
+  grupoController.atualizarCodigoConvite(req, res)
+);
+
+/**
+ * @openapi
+ * /api/grupos/{grupoId}/membros/me:
+ *   delete:
+ *     summary: Sair do grupo
+ *     description: Remove o usuário autenticado do grupo e apaga suas leituras vinculadas a ele. Se for o criador, transfere a liderança ao próximo membro ou exclui o grupo se não houver outros integrantes.
+ *     tags:
+ *       - Grupos
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: grupoId
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Usuário saiu do grupo com sucesso.
+ *       401:
+ *         description: Não autenticado.
+ *       403:
+ *         description: Usuário não é membro do grupo.
+ *       404:
+ *         description: Grupo não encontrado.
+ */
+router.delete('/:grupoId/membros/me', (req, res) => grupoController.sair(req, res));
+
+/**
+ * @openapi
+ * /api/grupos/{grupoId}/membros/{usuarioId}:
+ *   delete:
+ *     summary: Expulsar membro do grupo
+ *     description: Remove um membro do grupo e apaga suas leituras no grupo. Apenas o criador pode executar e não pode expulsar a si mesmo.
+ *     tags:
+ *       - Grupos
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: grupoId
+ *         required: true
+ *         schema:
+ *           type: string
+ *       - in: path
+ *         name: usuarioId
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Membro removido do grupo com sucesso.
+ *       400:
+ *         description: ID inválido ou tentativa de autoexpulsão.
+ *       401:
+ *         description: Não autenticado.
+ *       403:
+ *         description: Apenas o criador pode remover membros.
+ *       404:
+ *         description: Grupo ou membro não encontrado.
+ */
+router.delete('/:grupoId/membros/:usuarioId', (req, res) =>
+  grupoController.expulsarMembro(req, res)
+);
+
 export default router;
